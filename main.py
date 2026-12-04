@@ -12,6 +12,9 @@ class Job:
     needs_id: bool
     needs_phone: bool
     training_required: bool
+    needs_clean_record: bool
+    location: str
+    zip_code: str
 
 
 @dataclass
@@ -20,6 +23,7 @@ class State:
     has_id: bool
     has_phone: bool
     ready_now: bool
+    has_record: bool
     zip_code: str
     matches: list[Job]
     selected_job: str
@@ -39,23 +43,28 @@ def load_jobs() -> list[Job]:
                   float(parts[2]),
                   parts[3] == "yes",
                   parts[4] == "yes",
-                  parts[5] == "yes")
+                  parts[5] == "yes",
+                  parts[6] == "yes",
+                  parts[7],
+                  parts[8])
         job_list.append(job)
     jobs_file.close()
     return job_list
 
 
 def find_matches(has_id: bool, has_phone: bool, ready_now: bool,
-                 jobs: list[Job]) -> list[Job]:
+                 has_record: bool, jobs: list[Job]) -> list[Job]:
     """ returns the jobs the user can start with what they have:
-    an ID if the job needs one, a phone if the job needs one, and
-    no required training if they need to start right away """
+    an ID if the job needs one, a phone if the job needs one,
+    no required training if they need to start right away, and
+    no clean record requirement if they have a criminal record """
     matches = []
     for job in jobs:
         id_ok = has_id or not job.needs_id
         phone_ok = has_phone or not job.needs_phone
         training_ok = not ready_now or not job.training_required
-        if id_ok and phone_ok and training_ok:
+        record_ok = not has_record or not job.needs_clean_record
+        if id_ok and phone_ok and training_ok and record_ok:
             matches.append(job)
     return matches
 
@@ -92,10 +101,13 @@ def describe_job(title: str, jobs: list[Job]) -> str:
     for job in jobs:
         if job.title == title:
             found = (job.description + "\n\n" +
+                     "Location: " + job.location + " " + job.zip_code + "\n" +
                      "Typical pay: " + format_pay(job.mean_salary) + " per year\n" +
                      "ID usually required: " + yes_no(job.needs_id) + "\n" +
                      "Phone usually required: " + yes_no(job.needs_phone) + "\n" +
-                     "Training required first: " + yes_no(job.training_required) + "\n")
+                     "Training required first: " + yes_no(job.training_required) + "\n" +
+                     "Clean criminal record usually required: " +
+                     yes_no(job.needs_clean_record) + "\n")
     return found
 
 
@@ -121,7 +133,9 @@ def questions(state: State) -> Page:
         CheckBox("has_phone", state.has_phone),
         " I have a working phone number\n",
         CheckBox("ready_now", state.ready_now),
-        " I need to start work as soon as possible\n\n",
+        " I need to start work as soon as possible\n",
+        CheckBox("has_record", state.has_record),
+        " I have a criminal record\n\n",
         "Zip code (optional): ",
         TextBox("zip_code", state.zip_code),
         "\n\n",
@@ -131,15 +145,17 @@ def questions(state: State) -> Page:
 
 @route
 def results(state: State, has_id: bool, has_phone: bool,
-            ready_now: bool, zip_code: str) -> Page:
+            ready_now: bool, has_record: bool, zip_code: str) -> Page:
     """ saves the quiz answers, finds the matching jobs,
     and shows them """
     state.has_id = has_id
     state.has_phone = has_phone
     state.ready_now = ready_now
+    state.has_record = has_record
     state.zip_code = zip_code
     all_jobs = load_jobs()
-    state.matches = find_matches(has_id, has_phone, ready_now, all_jobs)
+    state.matches = find_matches(has_id, has_phone, ready_now,
+                                 has_record, all_jobs)
     return show_matches(state)
 
 
@@ -151,7 +167,8 @@ def show_matches(state: State) -> Page:
     content = [Header("Jobs that may fit you", 2),
                str(len(state.matches)) + " jobs found.\n\n"]
     for job in state.matches:
-        content.append("- " + job.title + " (" +
+        content.append("- " + job.title + " - " + job.location + " " +
+                       job.zip_code + " (" +
                        format_pay(job.mean_salary) + " per year)\n")
     content.append("\nPick a job to learn more:\n")
     content.append(SelectBox("job_title", job_titles(state.matches),
@@ -229,15 +246,17 @@ assert_equal(len(load_jobs()), 100)
 assert_equal(load_jobs()[0].title, "Construction Laborer")
 assert_equal(load_jobs()[2], Job("Flagger",
                               "Directs traffic around road and utility work zones using signs and signals.",
-                              38000.0, True, True, True))
-assert_equal(len(find_matches(False, False, False, load_jobs())), 14)
-assert_equal(len(find_matches(True, True, False, load_jobs())), 100)
-assert_equal(len(find_matches(True, True, True, load_jobs())), 73)
+                              38000.0, True, True, True, False,
+                              "Dover, DE", "19901"))
+assert_equal(len(find_matches(False, False, False, False, load_jobs())), 14)
+assert_equal(len(find_matches(True, True, False, False, load_jobs())), 100)
+assert_equal(len(find_matches(True, True, True, False, load_jobs())), 73)
+assert_equal(len(find_matches(True, True, False, True, load_jobs())), 77)
 assert_equal(format_pay(44000.0), "$44,000")
 
 set_website_title("Trades Job Finder")
 set_site_information(
-    author="Your Name",
+    author="Seth Mifflin",
     description="Find entry-level trades and labor jobs that fit what you have right now.",
     sources="Job and pay figures are approximate, based on O*NET (onetonline.org) and the Bureau of Labor Statistics (bls.gov). Thanks to the Drafter docs.",
     planning=["plan.pdf", "design.pdf"],
@@ -246,4 +265,4 @@ set_site_information(
 hide_debug_information()
 set_website_framed(False)
 
-start_server(State(False, False, False, "", [], ""))
+start_server(State(False, False, False, False, "", [], ""))
